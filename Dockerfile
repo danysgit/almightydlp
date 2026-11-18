@@ -1,7 +1,7 @@
 FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
-ARG YTDLP_MIN_VERSION=2026.08.19
+ARG YTDLP_MIN_VERSION=2026.10.26
 
 RUN apt-get update \
   && apt-get upgrade -y \
