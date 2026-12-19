@@ -8,7 +8,7 @@ const appDataDir = await fs.mkdtemp(path.join(os.tmpdir(), "almightydlp-test-"))
 process.env.APPDATA_DIR = appDataDir;
 process.env.DOWNLOAD_TOKEN_SECRET = "format-planning-test-secret";
 
-const { buildDownloadArgs, buildInspectArgs, resolveEntryPlan } = await import("../server.js");
+const { buildDownloadArgs, buildInspectArgs, friendlyBackendError, resolveEntryPlan } = await import("../server.js");
 
 after(async () => {
   await fs.rm(appDataDir, { recursive: true, force: true });
@@ -23,6 +23,7 @@ test("inspection and downloads use Node and the appdata cache for YouTube challe
   ];
 
   for (const args of commandArgs) {
+    assert.equal(args[args.indexOf("--extractor-args") + 1], "youtube:player_client=default,web_embedded");
     assert.equal(args.filter((arg) => arg === "--js-runtimes").length, 1);
     assert.equal(args[args.indexOf("--js-runtimes") + 1], `node:${process.execPath}`);
     assert.equal(args[args.indexOf("--cache-dir") + 1], path.join(appDataDir, "cache", "yt-dlp"));
@@ -226,4 +227,23 @@ test("TikTok media uses yt-dlp instead of direct CDN streaming", () => {
   assert.equal(plan.payload.formatSelector, "h264_720p");
   assert.equal(plan.payload.streamDirect, false);
   assert.equal(plan.item.status, "ready");
+});
+
+test("YouTube HLS uses the preferred rendition and never exposes a manifest as an MP4", () => {
+  const formats = ["96-0", "96-4"].map((id) => ({
+    format_id: id, ext: "mp4", protocol: "m3u8_native", height: 1080,
+    vcodec: "avc1.640028", acodec: "mp4a.40.2", url: `https://media.example/${id}.m3u8`
+  }));
+  const plan = resolveEntryPlan({
+    ...formats[1], formats, webpage_url: "https://youtu.be/JUCP4Y_ukec"
+  }, "video", 1);
+  assert.equal(plan.payload.formatSelector, "96-4");
+  assert.equal(plan.payload.streamDirect, false);
+  assert.equal(plan.item.directUrl, "");
+});
+
+test("platform failures are summarized once without command-line instructions", () => {
+  const error = "ERROR: [youtube] id: Sign in to confirm you’re not a bot. Use --cookies\n";
+  assert.match(friendlyBackendError(error.repeat(10)), /^YouTube requires sign-in[^\n]+$/);
+  assert.match(friendlyBackendError("ERROR: [TikTok] id: Unexpected response from webpage request"), /^TikTok returned/);
 });

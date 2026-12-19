@@ -866,7 +866,8 @@ function chooseNativeIphoneMergedCandidate(videoOnlyFormats, audioFormats) {
 }
 
 function chooseNativeIphoneProgressiveCandidate(progressiveFormats) {
-  const format = rankFormats(progressiveFormats.filter(isIphoneCompatibleProgressiveFormat))[0];
+  // yt-dlp orders equivalent renditions from least to most preferred.
+  const format = rankFormats(progressiveFormats.filter(isIphoneCompatibleProgressiveFormat).reverse())[0];
 
   if (!format) {
     return null;
@@ -933,7 +934,7 @@ function chooseDirectCandidate({ profile, entry, directSourceUrl, progressiveFor
 }
 
 function canExposeDirectUrl(downloadCandidate, directCandidate) {
-  return Boolean(downloadCandidate?.url && directCandidate?.url && downloadCandidate.url === directCandidate.url);
+  return Boolean(!downloadCandidate?.needsProcessing && downloadCandidate?.url && directCandidate?.url && downloadCandidate.url === directCandidate.url);
 }
 
 function directEntryCandidate(entry, directSourceUrl, profile, options = {}) {
@@ -1366,6 +1367,7 @@ function buildDownloadArgs(payload, outputTemplate) {
 
 function buildYtDlpCommonArgs() {
   return [
+    "--extractor-args", "youtube:player_client=default,web_embedded",
     "--js-runtimes", `node:${process.execPath}`,
     "--cache-dir", path.join(config.appDataDir, "cache", "yt-dlp")
   ];
@@ -1423,6 +1425,14 @@ function cleanOldJobs() {
 function friendlyBackendError(message) {
   if (!message) {
     return "Could not get links.";
+  }
+
+  if (message.includes("[youtube]") && /sign in to confirm you['’]re not a bot/i.test(message)) {
+    return "YouTube requires sign-in for this request. Try again later or ask the server owner to refresh YouTube cookies.";
+  }
+
+  if (message.includes("[TikTok]") && message.includes("Unexpected response from webpage request")) {
+    return "TikTok returned an unreadable page. Try the full video link or try again later.";
   }
 
   if (message.includes("[TikTok]") && message.includes("status code 10231")) {
@@ -1516,5 +1526,6 @@ function isMainModule() {
 export {
   buildDownloadArgs,
   buildInspectArgs,
+  friendlyBackendError,
   resolveEntryPlan
 };
