@@ -22,6 +22,9 @@ RUN mkdir -p /config /config/cookies /config/tmp \
   && chown -R node:node /config \
   && chmod +x /app/docker/entrypoint.sh
 
+# Prevent five-second DNS retries when a Docker NAT drops paired A/AAAA replies.
+ENV RES_OPTIONS=single-request-reopen
+
 EXPOSE 3000
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/docker/entrypoint.sh"]
