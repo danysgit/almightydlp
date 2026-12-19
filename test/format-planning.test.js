@@ -80,7 +80,7 @@ test("YouTube merges its highest compatible video with AAC audio", () => {
   const args = buildDownloadArgs(plan.payload, "/tmp/youtube.mp4");
   assert.ok(args.includes("--check-formats"));
   const selector = args[args.indexOf("-f") + 1];
-  assert.ok(selector.startsWith("137+140/"));
+  assert.ok(selector.startsWith("b[protocol^=m3u8][vcodec^=avc1][acodec^=mp4a]/137+140/"));
   assert.ok(selector.includes("b[ext=mp4][vcodec^=avc1]"));
   assert.equal(args[args.indexOf("--merge-output-format") + 1], "mp4");
   assert.equal(args.at(-1), sourceUrl);

@@ -42,6 +42,7 @@ const config = {
 const jobs = new Map();
 const activeDownloadTempRoots = new Set();
 const blockedMediaAddressRanges = createBlockedMediaAddressRanges();
+const YOUTUBE_HLS_SELECTOR = "b[protocol^=m3u8][vcodec^=avc1][acodec^=mp4a]";
 const IPHONE_NATIVE_FORMAT_SELECTOR = [
   "bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]",
   "bv*[ext=mp4][vcodec^=avc1]+ba[ext=mp4]",
@@ -1357,8 +1358,9 @@ function buildDownloadArgs(payload, outputTemplate) {
   }
   const selectFormat = (fallback) => {
     const preferred = payload.formatSelector;
-    if (!preferred || preferred === fallback) return fallback;
-    return youtube ? `${preferred}/${fallback}` : preferred;
+    if (!youtube) return preferred || fallback;
+    // Split audio can return 403 even after a successful format probe.
+    return [...new Set([YOUTUBE_HLS_SELECTOR, preferred, fallback].filter(Boolean))].join("/");
   };
 
   if (payload.profile === "audio") {
