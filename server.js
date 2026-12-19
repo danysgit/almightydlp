@@ -787,6 +787,23 @@ function resolveFirstDownloadPlan(metadata, profile) {
 }
 
 function resolveEntryPlan(entry, profile, index) {
+  // Flat playlist entries point at watch pages, never at downloadable files.
+  if (entry._type === "url" && entry.ie_key === "Youtube" && /^[a-zA-Z0-9_-]{11}$/.test(entry.id)) {
+    const sourceUrl = "https://www.youtube.com/watch?v=" + entry.id;
+    const title = entry.title || `Item ${index}`;
+    const ext = defaultExtensionForProfile(profile);
+    const payload = buildDownloadPayload(sourceUrl, title, ext, profile, { needsProcessing: true });
+    return {
+      payload,
+      item: {
+        index, id: entry.id, title, sourceUrl, webpageUrl: sourceUrl,
+        duration: entry.duration || null, extractor: entry.ie_key,
+        directUrl: "", downloadUrl: buildDownloadUrl(payload), requiresPreparation: true,
+        fileExtension: ext, formatLabel: "Quality selected when saving",
+        status: "processing-required", reason: ""
+      }
+    };
+  }
   const formats = Array.isArray(entry.formats) ? entry.formats : [];
   const directSourceUrl = typeof entry.url === "string" ? entry.url : "";
   const progressiveFormats = formats.filter((format) => isUsableUrl(format.url) && hasAudioAndVideo(format));
@@ -1352,6 +1369,9 @@ function buildInspectArgs(url) {
 
   if (config.allowPlaylists) {
     args.push("--yes-playlist");
+    if (isYouTubeUrl(url) && new URL(url).searchParams.has("list")) {
+      args.push("--flat-playlist");
+    }
   } else {
     args.push("--no-playlist");
   }

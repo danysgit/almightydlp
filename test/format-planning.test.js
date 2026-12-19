@@ -250,3 +250,20 @@ test("platform failures are summarized once without command-line instructions", 
   assert.match(friendlyBackendError(error.repeat(10)), /^YouTube requires sign-in[^\n]+$/);
   assert.match(friendlyBackendError("ERROR: [TikTok] id: Unexpected response from webpage request"), /^TikTok returned/);
 });
+
+test("mobile YouTube playlists defer extraction until an individual video is saved", () => {
+  const url = "https://m.youtube.com/watch?v=JUCP4Y_ukec&list=PLmnnJQaGYjziL2mcUYOldC9vZpB2uWn4r&index=1&pp=iAQB";
+  assert.ok(buildInspectArgs(url).includes("--flat-playlist"));
+  assert.ok(!buildInspectArgs("https://youtu.be/JUCP4Y_ukec").includes("--flat-playlist"));
+  for (const profile of ["audio", "video", "original"]) {
+    const { item, payload } = resolveEntryPlan({
+      _type: "url", ie_key: "Youtube", id: "JlqaanODQUs", url, duration: 2445
+    }, profile, 5);
+    assert.equal(item.requiresPreparation, true);
+    assert.equal(item.directUrl, "");
+    assert.equal(item.fileExtension, profile === "audio" ? "mp3" : "mp4");
+    const args = buildDownloadArgs(payload, "/tmp/test");
+    assert.ok(args.includes("--no-playlist"));
+    assert.equal(args.at(-1), "https://www.youtube.com/watch?v=JlqaanODQUs");
+  }
+});
