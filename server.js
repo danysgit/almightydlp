@@ -787,7 +787,7 @@ function resolveEntryPlan(entry, profile, index) {
     : downloadCandidate?.ext || defaultExtensionForProfile(profile);
   const payload = sourceUrl && downloadCandidate ? buildDownloadPayload(sourceUrl, title, ext, profile, downloadCandidate) : null;
   const downloadUrl = payload ? buildDownloadUrl(payload) : "";
-  const exposedDirectUrl = canExposeDirectUrl(downloadCandidate, directCandidate) ? directCandidate.url : "";
+  const exposedDirectUrl = !isYouTubeUrl(sourceUrl) && canExposeDirectUrl(downloadCandidate, directCandidate) ? directCandidate.url : "";
   const needsProcessing = Boolean(downloadUrl) && (!downloadCandidate || Boolean(downloadCandidate.needsProcessing));
 
   return {
@@ -1230,9 +1230,14 @@ function buildDownloadPayload(sourceUrl, title, ext, profile, candidate = {}) {
   };
 }
 
+function isYouTubeUrl(sourceUrl) {
+  const host = parseHttpUrl(sourceUrl)?.hostname || "";
+  return host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com");
+}
+
 function requiresBackendDownload(sourceUrl) {
   const parsed = parseHttpUrl(sourceUrl);
-  return Boolean(parsed && isTikTokHostname(parsed.hostname));
+  return isYouTubeUrl(sourceUrl) || Boolean(parsed && isTikTokHostname(parsed.hostname));
 }
 
 function buildDownloadUrl(payload) {
@@ -1345,10 +1350,21 @@ function buildDownloadArgs(payload, outputTemplate) {
     args.push("--cookies", config.cookieFile);
   }
 
+  // YouTube can return a different set of streams when the signed link is used.
+  const youtube = isYouTubeUrl(payload.sourceUrl);
+  if (youtube) {
+    args.push("--check-formats");
+  }
+  const selectFormat = (fallback) => {
+    const preferred = payload.formatSelector;
+    if (!preferred || preferred === fallback) return fallback;
+    return youtube ? `${preferred}/${fallback}` : preferred;
+  };
+
   if (payload.profile === "audio") {
     args.push(
       "-f",
-      payload.formatSelector || "ba/b",
+      selectFormat("ba/b"),
       "-x",
       "--audio-format",
       "mp3",
@@ -1356,7 +1372,7 @@ function buildDownloadArgs(payload, outputTemplate) {
       "0"
     );
   } else if (payload.profile === "video") {
-    args.push("-f", payload.formatSelector || IPHONE_NATIVE_FORMAT_SELECTOR, "--merge-output-format", "mp4");
+    args.push("-f", selectFormat(IPHONE_NATIVE_FORMAT_SELECTOR), "--merge-output-format", "mp4");
   } else {
     args.push("-f", "b");
   }
