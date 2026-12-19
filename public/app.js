@@ -367,6 +367,7 @@ function renderItems(items) {
       saveLink.textContent = item.fileExtension && audioExtensions().includes(item.fileExtension)
         ? "Save audio"
         : "Save video";
+      if (item.requiresPreparation) enablePreparation(saveLink, meta);
       actions.append(saveLink);
 
       if (item.directUrl) {
@@ -395,6 +396,49 @@ function renderItems(items) {
 
     resultList.append(row);
   }
+}
+
+function enablePreparation(link, meta) {
+  const label = link.textContent;
+  const details = meta.textContent;
+  let busy = false;
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    const url = new URL(link.href);
+    url.searchParams.set("prepare", "1");
+    let failures = 0;
+    const started = Date.now();
+    try {
+      while (link.isConnected) {
+        const seconds = Math.floor((Date.now() - started) / 1000);
+        link.textContent = "Preparing… " + seconds + "s";
+        meta.textContent = "Keep this page open. Your download will start when the file is ready.";
+        const response = await fetch(url, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+        if (!response || [502, 503, 504, 524].includes(response.status) && !response.headers.get("content-type")?.includes("json")) {
+          if (++failures >= 8) throw new Error("Connection interrupted. Tap to retry.");
+          meta.textContent = "Reconnecting…";
+        } else {
+          failures = 0;
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Could not prepare the file.");
+          if (data.status === "ready") {
+            if (!link.isConnected) return;
+            meta.textContent = details;
+            window.location.assign(link.href);
+            return;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+    } catch (error) {
+      meta.textContent = error.message;
+    } finally {
+      busy = false;
+      link.textContent = label;
+    }
+  });
 }
 
 function setBusy(button, busy, label) {

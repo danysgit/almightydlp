@@ -92,6 +92,7 @@ For manual Unraid installs, use the `my-AlmightyDLP.xml` template above.
 ## Notes
 
 - Some sites do not expose a stable single-file link, so the app may need backend processing before it can hand back a saveable file.
+- The web app checks preparation in the background. Completed server-prepared files stay available for retries and range requests for up to 15 minutes after transfer, within the signed link lifetime. Restarting the container clears this temporary cache.
 - Video downloads are prepared as iPhone Photos-compatible MP4 files. When the best source stream is not natively compatible, AlmightyDLP converts it to H.264 video with AAC audio.
 - Some sources, especially protected or rate-limited ones, may require a `cookies.txt` file.
 - If `COOKIE_FILE` points to a missing file, AlmightyDLP now ignores it instead of failing the request.

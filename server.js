@@ -40,6 +40,7 @@ const config = {
 };
 
 const jobs = new Map();
+const downloads = new Map();
 const activeDownloadTempRoots = new Set();
 const blockedMediaAddressRanges = createBlockedMediaAddressRanges();
 const YOUTUBE_HLS_SELECTOR = "b[protocol^=m3u8][vcodec^=avc1][acodec^=mp4a]";
@@ -188,7 +189,7 @@ app.get("/api/download", async (req, res) => {
   }
 
   try {
-    return await sendDownloadPayload(res, payload);
+    return await sendDownloadPayload(res, payload, req.query.prepare === "1", token);
   } catch (error) {
     return res.status(502).send(error.message || "Could not fetch this file.");
   }
@@ -271,44 +272,74 @@ async function inspectUrl(url) {
   return JSON.parse(stdout);
 }
 
-async function sendDownloadPayload(res, payload) {
+async function sendDownloadPayload(res, payload, poll = false, token = "") {
   await assertAllowedMediaUrl(payload.sourceUrl);
 
   if (payload.streamDirect) {
+    if (poll) return res.json({ status: "ready" });
     return streamDirectDownload(res, payload);
   }
 
-  let tempRoot = "";
-
-  try {
-    tempRoot = await createDownloadTempRoot();
-    const outputTemplate = path.join(tempRoot, payload.filename);
-
-    await runCommand(config.ytDlpBinary, buildDownloadArgs(payload, outputTemplate), {
-      captureStdout: false
-    });
-
-    const resolvedFile = await findFirstFile(tempRoot);
-
-    if (!resolvedFile) {
-      return res.status(502).send("Could not fetch this file.");
-    }
-
-    const absolutePath = path.join(tempRoot, resolvedFile);
-    res.on("finish", () => {
-      removeDownloadTempRoot(tempRoot).catch(() => {});
-    });
-    res.on("close", () => {
-      removeDownloadTempRoot(tempRoot).catch(() => {});
-    });
-
-    return res.download(absolutePath, resolvedFile);
-  } catch (error) {
-    if (tempRoot) {
-      await removeDownloadTempRoot(tempRoot).catch(() => {});
-    }
-    return res.status(502).send(error.message || "Could not fetch this file.");
+  // Reuse the work even when the original HTTP request has gone away.
+  const key = JSON.stringify([payload.sourceUrl, payload.profile, payload.filename, payload.formatSelector]);
+  let job = downloads.get(key);
+  if (!job) {
+    job = { readers: 0, status: "preparing" };
+    downloads.set(key, job);
+    job.done = prepareDownload(job, payload).then(() => {
+      job.status = "ready";
+    }).catch((error) => {
+      job.status = "failed";
+      job.error = friendlyBackendError(error.message || "Could not fetch this file.");
+    }).finally(() => scheduleDownloadCleanup(key, job));
   }
+
+  if (job.status === "preparing") {
+    if (poll) return res.status(202).json({ status: "preparing" });
+    // Older links and the shortcut expect a file, not a JSON status.
+    let timer;
+    await Promise.race([job.done, new Promise(resolve => {
+      timer = setTimeout(resolve, 25000);
+    })]);
+    clearTimeout(timer);
+    if (res.destroyed) return;
+    if (job.status === "preparing") {
+      const next = token ? "/api/download?token=" + encodeURIComponent(token) : buildDownloadUrl(payload);
+      return res.redirect(307, next + "&wait=" + Date.now());
+    }
+  }
+
+  if (job.status === "failed") {
+    downloads.delete(key);
+    return poll ? res.status(502).json({ error: job.error }) : res.status(502).send(job.error);
+  }
+  if (poll) return res.json({ status: "ready" });
+
+  clearTimeout(job.timer);
+  job.readers++;
+  res.once("close", () => {
+    if (--job.readers === 0) scheduleDownloadCleanup(key, job);
+  });
+  return res.download(job.file, payload.filename);
+}
+
+function scheduleDownloadCleanup(key, job) {
+  const minutes = job.status === "failed" ? 1 : Math.min(15, config.cleanupAfterMinutes);
+  job.timer = setTimeout(() => {
+    if (downloads.get(key) === job) downloads.delete(key);
+    if (job.root) removeDownloadTempRoot(job.root).catch(() => {});
+  }, minutes * 60000).unref();
+}
+
+async function prepareDownload(job, payload) {
+  job.root = await createDownloadTempRoot();
+  const outputTemplate = path.join(job.root, payload.filename);
+  await runCommand(config.ytDlpBinary, buildDownloadArgs(payload, outputTemplate), {
+    captureStdout: false
+  });
+  const file = await findFirstFile(job.root);
+  if (!file) throw new Error("Could not fetch this file.");
+  job.file = path.join(job.root, file);
 }
 
 async function streamDirectDownload(res, payload) {
@@ -803,6 +834,7 @@ function resolveEntryPlan(entry, profile, index) {
       extractor: entry.extractor_key || entry.extractor || "",
       directUrl: exposedDirectUrl,
       downloadUrl,
+      requiresPreparation: Boolean(payload && !payload.streamDirect),
       fileExtension: ext,
       formatLabel: downloadCandidate?.label || directCandidate?.label || "",
       status: downloadUrl ? (needsProcessing ? "processing-required" : "ready") : "unavailable",
@@ -1542,6 +1574,7 @@ function isMainModule() {
 }
 
 export {
+  app,
   buildDownloadArgs,
   buildInspectArgs,
   friendlyBackendError,
